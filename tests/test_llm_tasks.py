@@ -315,7 +315,7 @@ def test_encode_image_shrink():
 
 
 def test_terms_flow():
-    """status -> text -> accept akışı; `ensure_terms_accepted()` ikinci kez kabul etmez."""
+    """status -> text -> accept akışı; sürüm status'tan okunup açıkça gönderilir."""
     state = {"accepted": False}
     calls = []
 
@@ -337,10 +337,10 @@ def test_terms_flow():
     text = c.terms_text()
     assert text == "# Şartlar"
 
-    acc = c.ensure_terms_accepted()
-    assert acc is not None and acc.accepted_version == 1 and acc.accepted_at
-    assert c.ensure_terms_accepted() is None  # status artık accepted=True döner
-    assert ("POST", "/v1/terms/accept") in calls
+    acc = c.accept_terms(status.current_version)
+    assert acc.accepted_version == 1 and acc.accepted_at
+    assert not c.terms_status().needs_accept
+    assert calls.count(("POST", "/v1/terms/accept")) == 1
 
 
 def test_accept_terms_explicit_version():
@@ -368,25 +368,50 @@ def test_terms_not_accepted_maps_to_dedicated_error():
         _client(h).chat("glm-5.3", [{"role": "user", "content": "x"}])
 
 
+def test_terms_error_still_auth_error():
+    from evren_sdk import AuthenticationError, LLMAuthenticationError
+
+    resp = httpx.Response(403, json={"error": {"message": "onay yok", "code": "terms_not_accepted"}})
+    for exc in (LLMAuthenticationError, AuthenticationError):
+        with pytest.raises(exc):
+            _client(lambda req: resp).chat("glm-5.3", [{"role": "user", "content": "x"}])
+
+
 def test_moderate():
     seen = {}
 
     def h(req):
         seen.update(json.loads(req.content))
         return httpx.Response(200, json={"model": "qwen3-guard-4b", "results": [{
-            "flagged": True, "categories": {"violence": True}, "category_scores": {"violence": 0.93, "self-harm": 0.1},
+            "flagged": True, "categories": {"violence": True}, "category_scores": {"violence": 1.0, "self-harm": 0.0},
+            "evren": {"verdict": "unsafe"},
         }]}, headers={"x-request-id": "m1"})
 
-    r = _client(h).moderate("qwen3-guard-4b", "ttrl")
+    r = _client(h).moderate("ttrl", model="qwen3-guard-4b")
 
-    assert seen["model"] == "qwen3-guard-4b" and seen["input"] == "ttrl"
+    assert seen == {"model": "qwen3-guard-4b", "input": "ttrl"}
     assert r.flagged and r.categories == {"violence": True}
-    assert r.scores == {"violence": 0.93, "self-harm": 0.1} and r.request_id == "m1"
+    assert r.scores == {"violence": 1.0, "self-harm": 0.0} and r.request_id == "m1"
+    assert r.results[0].evren == {"verdict": "unsafe"}
+
+
+def test_moderate_batch():
+    seen = {}
+
+    def h(req):
+        seen.update(json.loads(req.content))
+        return httpx.Response(200, json={"id": "modr-1", "model": "qwen3-guard-4b", "results": [
+            {"flagged": False}, {"flagged": True, "categories": {"hate": True}}]})
+
+    r = _client(h).moderate(["selam", "kötü metin"])
+    assert seen == {"input": ["selam", "kötü metin"]}  # model verilmezse geçit varsayılanı
+    assert r.flagged and len(r.results) == 2 and not r.results[0].flagged
+    assert r.results[1].categories == {"hate": True} and r.id == "modr-1"
 
 
 def test_moderate_empty_results():
     r = _client(lambda req: httpx.Response(200, json={"model": "qwen3-guard-4b", "results": []})) \
-        .moderate("qwen3-guard-4b", "x")
+        .moderate("x")
     assert r.flagged is False and r.categories == {}
 
 
@@ -402,12 +427,14 @@ def test_response_input_items_and_delete():
         return httpx.Response(200, json=body)
 
     c = _client(h)
-    items = c.response_input_items("resp_1", limit=10, after="ii_0")
+    items = c.response_input_items("resp_1", limit=10, order="asc", after="ii_0")
     assert items.items[0]["type"] == "message" and items.first_id == "ii_1" and items.has_more
-    assert "limit=10" in seen[0][1] and "after=ii_0" in seen[0][1]
+    assert "limit=10" in seen[0][1] and "order=asc" in seen[0][1] and "after=ii_0" in seen[0][1]
+    c.response_input_items("resp_1")
+    assert "?" not in seen[1][1]
 
     c.delete_response("resp_1")
-    assert seen[1][0] == "DELETE" and seen[1][1].endswith("/v1/responses/resp_1")
+    assert seen[2][0] == "DELETE" and seen[2][1].endswith("/v1/responses/resp_1")
 
 
 @pytest.mark.asyncio
@@ -423,11 +450,12 @@ async def test_async_terms_and_moderate():
         return httpx.Response(200, json={"model": "qwen3-guard-4b", "results": [{"flagged": False}]})
 
     async with AsyncEvrenLLMClient(KEY, transport=httpx.MockTransport(h)) as c:
-        acc = await c.ensure_terms_accepted()
-        assert acc is not None and acc.accepted_version == 3
-        assert (await c.ensure_terms_accepted()) is None
+        st = await c.terms_status()
+        acc = await c.accept_terms(st.current_version)
+        assert st.needs_accept and acc.accepted_version == 3
+        assert not (await c.terms_status()).needs_accept
 
-        r = await c.moderate("qwen3-guard-4b", "selam")
+        r = await c.moderate("selam", model="qwen3-guard-4b")
         assert r.flagged is False
 
 

@@ -97,10 +97,11 @@ class LLMConflictError(EvrenLLMError):
     """409 — aynı Idempotency-Key ile çakışan istek."""
 
 
-class LLMTermsNotAcceptedError(EvrenLLMError):
+class LLMTermsNotAcceptedError(LLMAuthenticationError):
     """403 `terms_not_accepted` — anahtar geçerli, kullanım şartları henüz onaylanmamış.
 
-    `client.ensure_terms_accepted()` çağrısı bu hatayı önceden çözer.
+    `terms_text()` ile metni okuyup `accept_terms(version)` ile onaylayın. 403'ü
+    `except LLMAuthenticationError` ile yakalayan eski kod bu hatayı da yakalar.
     """
 
 

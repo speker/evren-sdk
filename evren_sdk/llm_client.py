@@ -35,7 +35,9 @@ from .llm_tasks import (
     TermsStatus,
     Transcription,
     decision_body,
+    input_items_params,
     input_tokens_body,
+    moderation_body,
     parse_decision,
     parse_decision_batch,
     parse_input_items,
@@ -328,15 +330,15 @@ class EvrenLLMClient:
         self._send("DELETE", f"/v1/responses/{response_id}")
 
     def response_input_items(
-        self, response_id: str, *, limit: int | None = None, after: str | None = None,
+        self, response_id: str, *, limit: int | None = None, order: str | None = None, after: str | None = None,
     ) -> ResponseInputItems:
-        """`GET /v1/responses/{id}/input_items` — o turda gönderilen girdi ögeleri, sayfalı."""
-        params: dict[str, Any] = {}
-        if limit is not None:
-            params["limit"] = limit
-        if after is not None:
-            params["after"] = after
-        r = self._send("GET", f"/v1/responses/{response_id}/input_items", params=params or None)
+        """`GET /v1/responses/{id}/input_items` — o turda gönderilen girdi ögeleri, sayfalı.
+
+        Sunucu varsayılanı `limit=20` (en çok 100) ve `order="desc"`; `after` bir
+        önceki sayfanın `last_id`'sidir.
+        """
+        r = self._send("GET", f"/v1/responses/{response_id}/input_items",
+                       params=input_items_params(limit, order, after))
         return parse_input_items(r.json())
 
     def terms_status(self) -> TermsStatus:
@@ -347,42 +349,31 @@ class EvrenLLMClient:
         """Kabul etmeden önce şartlar metnini okur (`GET /v1/terms/text`)."""
         return str(self._send("GET", "/v1/terms/text").json().get("content") or "")
 
-    def accept_terms(self, version: int | None = None) -> TermsAcceptance:
-        """Kullanım şartlarını onaylar (`POST /v1/terms/accept`).
+    def accept_terms(self, version: int) -> TermsAcceptance:
+        """Kullanım şartlarının belirtilen sürümünü onaylar (`POST /v1/terms/accept`).
 
-        Args:
-            version: Onanacak sürüm. Verilmezse `/v1/terms/status`'tan okunan güncel
-                sürüm gönderilir. Hesap başına bir kez gerekir; yeni esaslı sürüm
-                yayınlanana kadar tekrar istenmez.
+        Sürüm bilerek zorunlu: neyi onayladığınızı `terms_text()` ile okuyun,
+        numarayı `terms_status().current_version`'dan alın. Güncel sürümle
+        eşleşmeyen numara `LLMValidationError` (`terms_version_mismatch`) verir.
+
+        >>> st = c.terms_status()
+        >>> if st.needs_accept:
+        ...     print(c.terms_text())
+        ...     c.accept_terms(st.current_version)
         """
-        if version is None:
-            version = self.terms_status().current_version
         r = self._send("POST", "/v1/terms/accept", {"version": int(version)})
         return parse_terms_acceptance(r.json())
 
-    def ensure_terms_accepted(self) -> TermsAcceptance | None:
-        """Şartlar onaylıysa `None`, değilse okuyup onaylar ve sonucu döner.
-
-        İlk çağrıdan önce 403 `terms_not_accepted` hatasıyla karşılaşmamak için:
-        >>> c.ensure_terms_accepted()
-        >>> c.chat("glm-5.3", [...])
-        """
-        status = self.terms_status()
-        if status.needs_accept:
-            return self.accept_terms(status.current_version)
-        return None
-
     def moderate(
-        self, model: str, text: str, *, idempotency_key: str | None = None,
+        self, input: str | list[str], *, model: str | None = None, idempotency_key: str | None = None,
     ) -> ModerationResult:
-        """Metin içerik denetimi (`POST /v1/moderations`, `qwen3-guard-4b`).
+        """Metin içerik denetimi (`POST /v1/moderations`). Ücretsiz uç.
 
-        Ücretsiz uç — günlük token kotasına yazılmaz. `flagged` modelin genel
-        kararı; `categories`/`scores` risk kategorilerini taşır.
+        `input` tek metin ya da metin listesi olabilir; her metin için `results`'ta
+        bir karar döner. `model` verilmezse geçidin varsayılan denetim modeli kullanılır.
         """
-        r = self._send("POST", "/v1/moderations", {"model": model, "input": text},
-                       self._cfg.idem_key(idempotency_key))
-        return parse_moderation(r.json(), r.headers, model)
+        r = self._send("POST", "/v1/moderations", moderation_body(input, model), self._cfg.idem_key(idempotency_key))
+        return parse_moderation(r.json(), r.headers, model or "")
 
     def response_input_tokens(
         self, model: str, input: Any, *, idempotency_key: str | None = None, **kwargs: Any,

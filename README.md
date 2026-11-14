@@ -333,8 +333,10 @@ with EvrenLLMClient() as llm:
     devam = llm.respond("glm-5.3", "Nüfusu?", previous_response_id=yanit.id)
     print(devam.output_text)
 
-    m = llm.moderate("qwen3-guard-4b", "Denetlenecek metin")        # ücretsiz uç
-    print(m.flagged, m.categories, m.scores)
+    m = llm.moderate("Denetlenecek metin")                          # ücretsiz uç
+    print(m.flagged, m.categories)
+    toplu = llm.moderate(["birinci metin", "ikinci metin"])          # metin başına bir karar
+    print([r.flagged for r in toplu.results])
 ```
 
 ### Kullanım Şartları Kapısı
@@ -345,15 +347,16 @@ her çağrı `403 terms_not_accepted` döner. SDK bu akışı yönetir:
 ```python
 with EvrenLLMClient() as llm:
     durum = llm.terms_status()          # kabul durumu + güncel sürüm
-    metin = llm.terms_text()            # kabul etmeden önce okuyun
-    onay = llm.accept_terms()           # güncel sürümü onaylar (veya accept_terms(surum))
-    llm.ensure_terms_accepted()         # onaylıysa dokunmaz, değilse okuyup onaylar
+    if durum.needs_accept:
+        print(llm.terms_text())         # kabul etmeden önce okuyun
+        llm.accept_terms(durum.current_version)
 ```
 
-`ensure_terms_accepted()` ilk çağrınızdan önce çalıştırılırsa
-`LLMTermsNotAcceptedError` ile karşılaşmazsınız. Yeni esaslı bir sürüm
-yayınlandığında geçit tekrar onay ister — `terms_status().needs_accept`
-kolayca kontrol edilir.
+SDK şartları sizin adınıza kendiliğinden onaylamaz; sürüm numarası bu yüzden
+zorunludur. Onaysız çağrılar `LLMTermsNotAcceptedError` fırlatır. Bu sınıf
+`LLMAuthenticationError`'dan türer, 403'ü yakalayan eski `except` blokları
+değişmeden çalışır. Yeni esaslı bir sürüm yayınlandığında geçit tekrar onay
+ister; `terms_status().needs_accept` ile kontrol edin.
 
 Ses ucunda geçit `Idempotency-Key` desteklemediği için `transcribe()` yalnızca
 bağlantı hiç kurulamadıysa tekrar denenir. `speak()` için de aynısı geçerlidir;
@@ -491,9 +494,9 @@ except InferenceError:
 | `transcribe(model, audio, response_format=)` | `/v1/audio/transcriptions` | `Transcription` |
 | `speak(model, text, voice=, response_format=, instructions=)` | `/v1/audio/speech` | `SpeechResult` |
 | `respond(model, input, **kw)` / `get_response(id)` | `/v1/responses` | `ResponseResult` |
-| `delete_response(id)` / `response_input_items(id)` | `/v1/responses/{id}` | `None` / `ResponseInputItems` |
-| `moderate(model, text)` | `/v1/moderations` | `ModerationResult` |
-| `terms_status()` / `terms_text()` / `accept_terms()` / `ensure_terms_accepted()` | `/v1/terms/*` | `TermsStatus` / `str` / `TermsAcceptance` |
+| `delete_response(id)` / `response_input_items(id, limit=, order=, after=)` | `/v1/responses/{id}` | `None` / `ResponseInputItems` |
+| `moderate(input, model=None)` | `/v1/moderations` | `ModerationResult` |
+| `terms_status()` / `terms_text()` / `accept_terms(version)` | `/v1/terms/*` | `TermsStatus` / `str` / `TermsAcceptance` |
 | `response_input_tokens(model, input, **kw)` | `/v1/responses/input_tokens` | `InputTokensResult` |
 | `models()` / `list_models()` | `/v1/models` | `list[LLMModel]` / `list[str]` |
 | `get_model(model)` | `/v1/models/{model}` | `LLMModel` |
@@ -771,8 +774,9 @@ with EvrenLLMClient() as llm:
     print(llm.response_input_tokens("glm-5.3", "Long document").input_tokens)  # free pre-send token count
     first = llm.respond("glm-5.3", "Capital of Türkiye?")             # Responses API
     print(llm.respond("glm-5.3", "Population?", previous_response_id=first.id).output_text)
-    mod = llm.moderate("qwen3-guard-4b", "Text to screen")            # free endpoint
+    mod = llm.moderate("Text to screen")                              # free endpoint
     print(mod.flagged, mod.categories)
+    print([r.flagged for r in llm.moderate(["first", "second"]).results])  # one verdict per text
 ```
 
 ### Terms of Service Gate
@@ -784,14 +788,16 @@ this flow:
 ```python
 with EvrenLLMClient() as llm:
     status = llm.terms_status()          # acceptance state + current version
-    text = llm.terms_text()              # read before accepting
-    llm.accept_terms()                   # accepts current version (or accept_terms(version))
-    llm.ensure_terms_accepted()          # no-op if accepted, otherwise reads + accepts
+    if status.needs_accept:
+        print(llm.terms_text())          # read before accepting
+        llm.accept_terms(status.current_version)
 ```
 
-Call `ensure_terms_accepted()` before your first request to avoid
-`LLMTermsNotAcceptedError`. When a new material version is published the gate
-asks for acceptance again — check `terms_status().needs_accept`.
+The SDK never accepts the terms on your behalf, which is why the version is
+required. Calls made before acceptance raise `LLMTermsNotAcceptedError`, a
+subclass of `LLMAuthenticationError`, so existing `except` blocks that catch
+403 keep working. When a new material version is published the gate asks for
+acceptance again — check `terms_status().needs_accept`.
 
 The gateway does not accept `Idempotency-Key` on the audio endpoints, so
 `transcribe()` and `speak()` are retried only when the connection could not be
@@ -926,9 +932,9 @@ except InferenceError:
 | `transcribe(model, audio, response_format=)` | `/v1/audio/transcriptions` | `Transcription` |
 | `speak(model, text, voice=, response_format=, instructions=)` | `/v1/audio/speech` | `SpeechResult` |
 | `respond(model, input, **kw)` / `get_response(id)` | `/v1/responses` | `ResponseResult` |
-| `delete_response(id)` / `response_input_items(id)` | `/v1/responses/{id}` | `None` / `ResponseInputItems` |
-| `moderate(model, text)` | `/v1/moderations` | `ModerationResult` |
-| `terms_status()` / `terms_text()` / `accept_terms()` / `ensure_terms_accepted()` | `/v1/terms/*` | `TermsStatus` / `str` / `TermsAcceptance` |
+| `delete_response(id)` / `response_input_items(id, limit=, order=, after=)` | `/v1/responses/{id}` | `None` / `ResponseInputItems` |
+| `moderate(input, model=None)` | `/v1/moderations` | `ModerationResult` |
+| `terms_status()` / `terms_text()` / `accept_terms(version)` | `/v1/terms/*` | `TermsStatus` / `str` / `TermsAcceptance` |
 | `response_input_tokens(model, input, **kw)` | `/v1/responses/input_tokens` | `InputTokensResult` |
 | `models()` / `list_models()` | `/v1/models` | `list[LLMModel]` / `list[str]` |
 | `get_model(model)` | `/v1/models/{model}` | `LLMModel` |

@@ -29,7 +29,9 @@ from .llm_tasks import (
     TermsStatus,
     Transcription,
     decision_body,
+    input_items_params,
     input_tokens_body,
+    moderation_body,
     parse_decision,
     parse_decision_batch,
     parse_input_items,
@@ -231,15 +233,11 @@ class AsyncEvrenLLMClient:
         await self._send("DELETE", f"/v1/responses/{response_id}")
 
     async def response_input_items(
-        self, response_id: str, *, limit: int | None = None, after: str | None = None,
+        self, response_id: str, *, limit: int | None = None, order: str | None = None, after: str | None = None,
     ) -> ResponseInputItems:
         """`GET /v1/responses/{id}/input_items` — o turda gönderilen girdi ögeleri, sayfalı."""
-        params: dict[str, Any] = {}
-        if limit is not None:
-            params["limit"] = limit
-        if after is not None:
-            params["after"] = after
-        r = await self._send("GET", f"/v1/responses/{response_id}/input_items", params=params or None)
+        r = await self._send("GET", f"/v1/responses/{response_id}/input_items",
+                             params=input_items_params(limit, order, after))
         return parse_input_items(r.json())
 
     async def terms_status(self) -> TermsStatus:
@@ -250,27 +248,17 @@ class AsyncEvrenLLMClient:
         """Kabul etmeden önce şartlar metnini okur (`GET /v1/terms/text`)."""
         return str((await self._send("GET", "/v1/terms/text")).json().get("content") or "")
 
-    async def accept_terms(self, version: int | None = None) -> TermsAcceptance:
-        """Kullanım şartlarını onaylar (`POST /v1/terms/accept`). `EvrenLLMClient.accept_terms` ile aynı."""
-        if version is None:
-            version = (await self.terms_status()).current_version
+    async def accept_terms(self, version: int) -> TermsAcceptance:
+        """Şartların belirtilen sürümünü onaylar. `EvrenLLMClient.accept_terms` ile aynı."""
         r = await self._send("POST", "/v1/terms/accept", {"version": int(version)})
         return parse_terms_acceptance(r.json())
 
-    async def ensure_terms_accepted(self) -> TermsAcceptance | None:
-        """Şartlar onaylıysa `None`, değilse okuyup onaylar ve sonucu döner."""
-        status = await self.terms_status()
-        if status.needs_accept:
-            return await self.accept_terms(status.current_version)
-        return None
-
     async def moderate(
-        self, model: str, text: str, *, idempotency_key: str | None = None,
+        self, input: str | list[str], *, model: str | None = None, idempotency_key: str | None = None,
     ) -> ModerationResult:
-        """Metin içerik denetimi (`POST /v1/moderations`, `qwen3-guard-4b`). Ücretsiz uç."""
-        r = await self._send("POST", "/v1/moderations", {"model": model, "input": text},
+        r = await self._send("POST", "/v1/moderations", moderation_body(input, model),
                              self._cfg.idem_key(idempotency_key))
-        return parse_moderation(r.json(), r.headers, model)
+        return parse_moderation(r.json(), r.headers, model or "")
 
     async def response_input_tokens(
         self, model: str, input: Any, *, idempotency_key: str | None = None, **kwargs: Any,

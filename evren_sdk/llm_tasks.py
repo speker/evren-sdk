@@ -216,18 +216,43 @@ class TermsAcceptance:
 
 
 @dataclass(slots=True)
-class ModerationResult:
-    """`/v1/moderations` sonucu — ücretsiz uç, günlük kotaya yazılmaz.
+class ModerationVerdict:
+    """Tek bir metnin denetim kararı.
 
-    `flagged` modelin genel kararıdır; `categories` risk kategorilerini, `scores`
-    kategori başına olasılıkları taşır. Alan adları OpenAI moderasyon biçimini izler.
+    `scores` olasılık değildir; denetim modeli kesin karar verir: 1.0 sakıncalı,
+    0.5 tartışmalı, 0.0 temiz. `evren` modelin ham kararını ve kendi kategorilerini taşır.
     """
 
     flagged: bool
-    model: str
     categories: dict[str, bool] = field(default_factory=dict)
     scores: dict[str, float] = field(default_factory=dict)
+    evren: JSON = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class ModerationResult:
+    """`/v1/moderations` sonucu. `results` girdideki metin sırasıyla eşleşir.
+
+    Tek metinlik çağrıda `categories`/`scores` doğrudan o metnin kararıdır;
+    `flagged` herhangi bir metin sakıncalıysa `True` olur.
+    """
+
+    model: str
+    results: list[ModerationVerdict] = field(default_factory=list)
+    id: str | None = None
     meta: ResponseMeta = field(default_factory=ResponseMeta)
+
+    @property
+    def flagged(self) -> bool:
+        return any(r.flagged for r in self.results)
+
+    @property
+    def categories(self) -> dict[str, bool]:
+        return self.results[0].categories if self.results else {}
+
+    @property
+    def scores(self) -> dict[str, float]:
+        return self.results[0].scores if self.results else {}
 
     @property
     def request_id(self) -> str | None:
@@ -412,15 +437,32 @@ def parse_terms_acceptance(body: JSON) -> TermsAcceptance:
     )
 
 
-def parse_moderation(body: JSON, headers: httpx.Headers, requested_model: str) -> ModerationResult:
-    results = body.get("results") or []
-    top = results[0] if results else {}
-    categories = {str(k): bool(v) for k, v in (top.get("categories") or {}).items()}
-    scores = {str(k): float(v) for k, v in (top.get("category_scores") or {}).items() if isinstance(v, (int, float))}
-    return ModerationResult(
-        flagged=bool(top.get("flagged")), model=str(body.get("model") or requested_model),
-        categories=categories, scores=scores, meta=parse_meta(headers),
+def moderation_body(input: str | list[str], model: str | None) -> JSON:
+    body: JSON = {"input": input}
+    if model:
+        body["model"] = model
+    return body
+
+
+def _verdict(item: JSON) -> ModerationVerdict:
+    return ModerationVerdict(
+        flagged=bool(item.get("flagged")),
+        categories={str(k): bool(v) for k, v in (item.get("categories") or {}).items()},
+        scores={str(k): float(v) for k, v in (item.get("category_scores") or {}).items() if isinstance(v, (int, float))},
+        evren=dict(item.get("evren") or {}),
     )
+
+
+def parse_moderation(body: JSON, headers: httpx.Headers, requested_model: str) -> ModerationResult:
+    return ModerationResult(
+        model=str(body.get("model") or requested_model), results=[_verdict(r) for r in body.get("results") or []],
+        id=body.get("id"), meta=parse_meta(headers),
+    )
+
+
+def input_items_params(limit: int | None, order: str | None, after: str | None) -> JSON | None:
+    params = {k: v for k, v in (("limit", limit), ("order", order), ("after", after)) if v is not None}
+    return params or None
 
 
 def parse_input_items(body: JSON) -> ResponseInputItems:
