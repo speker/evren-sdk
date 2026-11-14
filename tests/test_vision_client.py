@@ -88,47 +88,33 @@ class _FakeWS:
         pass
 
 
-def test_create_dataset_posts_modality_and_license():
+def test_create_dataset():
+    bodies = []
+
+    def h(req):
+        assert req.method == "POST" and req.url.path.endswith("/datasets")
+        bodies.append(json.loads(req.content))
+        return httpx.Response(201, json={"success": True, "data": {"id": "ds-9", "slug": "sahne-verisi"}})
+
+    c = _client(h)
+    r = c.create_dataset("sahne-verisi")
+    assert bodies[0] == {"name": "sahne-verisi", "modality": "VISION", "visibility": "private"}
+    assert r["id"] == "ds-9"
+
+    c.create_dataset("trafik", visibility="public", license="CC-BY-4.0", tags=["trafik"])
+    assert bodies[1] == {"name": "trafik", "modality": "VISION", "visibility": "public",
+                         "license": "CC-BY-4.0", "tags": ["trafik"]}
+
+
+def test_upload_bytes_keeps_image_name():
     seen = {}
 
     def h(req):
-        if req.url.path.endswith("/datasets"):
-            seen["body"] = json.loads(req.content)
-            return httpx.Response(201, json={
-                "id": "01a19e24-f383-7512-8149-d61669b73cf4",
-                "name": "pasuk-torah-verses-en-he", "modality": "NLP"})
-        raise AssertionError(req.url.path)
+        seen.update(json.loads(req.content)["files"][0])
+        return httpx.Response(200, json={"presigned_urls": [], "duplicates": ["x"]})
 
-    r = _client(h).create_dataset(
-        "pasuk-torah-verses-en-he", modality="NLP",
-        visibility="public", license="CC0-1.0")
-    assert seen["body"] == {
-        "name": "pasuk-torah-verses-en-he", "modality": "NLP",
-        "visibility": "public", "license": "CC0-1.0"}
-    assert r["id"] == "01a19e24-f383-7512-8149-d61669b73cf4"
-    assert r["modality"] == "NLP"
-
-
-def test_upload_to_dataset_nlp_file_gets_json_mime(tmp_path):
-    f = tmp_path / "verses.jsonl"
-    f.write_bytes(b'{"id": "Genesis.1.1"}\n')
-    seen_put_mime = {}
-
-    def h(req):
-        path = req.url.path
-        if path.endswith("/upload/presign"):
-            return httpx.Response(200, json={"presigned_urls": [
-                {"filename": "verses.jsonl", "object_key": "ds/1/verses.jsonl"}]})
-        if "/upload/put" in path:
-            seen_put_mime["content-type"] = req.headers["content-type"]
-            return httpx.Response(200, json={"ok": True})
-        if path.endswith("/upload/confirm"):
-            return httpx.Response(201, json={"created": 1})
-        raise AssertionError(path)
-
-    r = _client(h).upload_to_dataset("ds-1", f)
-    assert seen_put_mime["content-type"] == "application/json"
-    assert r["created"] == 1
+    _client(h).upload_to_dataset("ds-1", image=b"raw-bytes")
+    assert seen["filename"] == "image.jpg"  # presign .bin uzantısını reddediyor (422)
 
 
 def test_upload_to_dataset_duplicate():
