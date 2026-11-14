@@ -209,8 +209,7 @@ class AsyncEvrenLLMClient:
         return parse_speech(await self._send("POST", "/v1/audio/speech", body), response_format)
 
     async def quota(self, model: str | None = None) -> QuotaStatus:
-        """Kota ve eşzamanlılık durumu. `model=` verilirse `?model=<api_name>` ile
-        `concurrency_limit` / `concurrent_requests` / `model_concurrency_limit` dolar."""
+        """Kota ve eşzamanlılık durumu. `EvrenLLMClient.quota` ile aynı."""
         params = {"model": model} if model else None
         return parse_quota((await self._send("GET", "/v1/quota", params=params)).json())
 

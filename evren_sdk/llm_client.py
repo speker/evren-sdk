@@ -300,11 +300,10 @@ class EvrenLLMClient:
         """Kota ve eşzamanlılık durumu (`GET /v1/quota`).
 
         Args:
-            model: Verilirse (`?model=<api_name>`) yanıt eşzamanlılık alanlarını da
-                doldurur: `concurrency_limit` (hesabın toplam sınırı),
-                `concurrent_requests` (o anki kullanım) ve model yoğunken
-                `model_concurrency_limit` (o modeldeki pay). Verilmezse çağrı,
-                önceki sürümlerle birebir aynı kalır.
+            model: Verilirse (`?model=<api_name>`) o modeldeki kullanımınız da
+                döner: `model_concurrent_requests`, model yoğunken
+                `model_concurrency_limit` ve `fair_share_active`. Hesap geneli
+                `concurrency_limit` / `concurrent_requests` her durumda gelir.
         """
         params = {"model": model} if model else None
         return parse_quota(self._send("GET", "/v1/quota", params=params).json())

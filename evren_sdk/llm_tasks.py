@@ -141,10 +141,11 @@ class SpeechResult:
 class QuotaStatus:
     """5 dk'lık kayan pencere + günlük tavan + kredi durumu (`/v1/quota`).
 
-    `model=` ile sorulduğunda eşzamanlılık alanları da dolar: `concurrency_limit`
-    hesabın tüm modellerdeki toplam eşzamanlı istek sınırı, `concurrent_requests`
-    o anki kullanım, `model_concurrency_limit` model yoğunken o modelde açılabilecek
-    istek sayısı payı (yalnız model kalabalıkken döner).
+    `concurrency_limit` ve `concurrent_requests` hesabın tüm modellerdeki eşzamanlı
+    istek sınırı ve o anki kullanımıdır; `model=` verilmeden de döner. `model_*`
+    alanları ve `fair_share_active` yalnız `quota(model=...)` ile dolar.
+    `model_concurrency_limit` model yoğunken hesabın o modeldeki payıdır; `None`
+    ise yalnız `concurrency_limit` geçerlidir.
     """
 
     level: str
@@ -161,7 +162,10 @@ class QuotaStatus:
     daily_reset_at: str | None = None
     concurrency_limit: int | None = None
     concurrent_requests: int | None = None
+    model: str | None = None
+    model_concurrent_requests: int | None = None
     model_concurrency_limit: int | None = None
+    fair_share_active: bool | None = None
 
 
 @dataclass(slots=True)
@@ -393,7 +397,8 @@ def parse_quota(body: JSON) -> QuotaStatus:
         daily_used_tokens=body.get("daily_used_tokens"), daily_limit_tokens=body.get("daily_limit_tokens"),
         daily_remaining_tokens=body.get("daily_remaining_tokens"), daily_reset_at=body.get("daily_reset_at"),
         concurrency_limit=body.get("concurrency_limit"), concurrent_requests=body.get("concurrent_requests"),
-        model_concurrency_limit=body.get("model_concurrency_limit"),
+        model=body.get("model"), model_concurrent_requests=body.get("model_concurrent_requests"),
+        model_concurrency_limit=body.get("model_concurrency_limit"), fair_share_active=body.get("fair_share_active"),
     )
 
 

@@ -480,14 +480,15 @@ def test_response_input_tokens():
 def test_response_input_tokens_minimal():
     body = {"object": "response.input_tokens", "input_tokens": 7}
 
-    r = _client(lambda req: httpx.Response(200, json=body)).response_input_tokens("auto", "Merhaba")
+    r = _client(lambda req: httpx.Response(200, json=body)).response_input_tokens("qwen3.8-flash-next", "Merhaba")
     assert r.input_tokens == 7
 
 
 def test_quota_with_model():
     """`GET /v1/quota?model=<id>` — model bazlı eşzamanlılık sınırları."""
     body = {"level": "ok", "remaining_cr": "1000", "held_cr": "0",
-            "concurrency_limit": 8, "concurrent_requests": 3, "model_concurrency_limit": 4}
+            "concurrency_limit": 8, "concurrent_requests": 3, "model": "glm-5.3",
+            "model_concurrent_requests": 2, "model_concurrency_limit": 4, "fair_share_active": True}
     seen = {}
 
     def h(req):
@@ -497,6 +498,7 @@ def test_quota_with_model():
 
     q = _client(h).quota(model="glm-5.3")
     assert q.concurrency_limit == 8 and q.concurrent_requests == 3 and q.model_concurrency_limit == 4
+    assert q.model == "glm-5.3" and q.model_concurrent_requests == 2 and q.fair_share_active is True
     assert seen["url"].endswith("/v1/quota?model=glm-5.3")
     assert q.level == "ok" and q.remaining_cr == 1000.0
 
@@ -511,7 +513,7 @@ def test_quota_without_model_has_no_query():
 
     q = _client(h).quota()
     assert "?" not in seen["url"]  # geriye dönük uyum: argsüz çağrı sorgu dizgisiz
-    assert q.concurrency_limit == 5 and q.model_concurrency_limit is None
+    assert q.concurrency_limit == 5 and q.model is None and q.fair_share_active is None
 
 
 @pytest.mark.asyncio

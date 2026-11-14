@@ -323,8 +323,8 @@ with EvrenLLMClient() as llm:
     ses.save("rapor.mp3")  # mp3 (varsayılan), wav, flac, opus, pcm
 
     q = llm.quota()        # 5 dk pencere, günlük tavan, kredi
-    qm = llm.quota(model="glm-5.3")   # + eşzamanlılık: concurrency_limit, concurrent_requests
-    print(q.level, q.daily_remaining_tokens, q.remaining_cr, qm.concurrency_limit)
+    qm = llm.quota(model="glm-5.3")   # + o modeldeki kullanım ve pay
+    print(q.level, q.daily_remaining_tokens, q.concurrency_limit, qm.model_concurrent_requests)
 
     n = llm.response_input_tokens("glm-5.3", "Uzun belge özeti", instructions="Kısa yanıt ver.")
     print(n.input_tokens)  # ücretsiz uç — göndermeden önce girdi token sayısı
@@ -770,7 +770,7 @@ with EvrenLLMClient() as llm:
     print(llm.transcribe("qwen3-asr-1.7b", "meeting.wav", language="tr").text)
     llm.speak("voxcpm2", "Your report is ready.", voice="kaan", response_format="wav").save("report.wav")  # text-to-speech
     print(llm.quota().daily_remaining_tokens)
-    print(llm.quota(model="glm-5.3").concurrency_limit)   # model-scoped concurrency limits
+    print(llm.quota(model="glm-5.3").model_concurrent_requests)   # your requests in flight on that model
     print(llm.response_input_tokens("glm-5.3", "Long document").input_tokens)  # free pre-send token count
     first = llm.respond("glm-5.3", "Capital of Türkiye?")             # Responses API
     print(llm.respond("glm-5.3", "Population?", previous_response_id=first.id).output_text)
