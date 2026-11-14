@@ -170,10 +170,11 @@ print(f"Kaydedildi: {path}")   # weights/best.onnx
 
 ### Veri Setine Görsel Yükleme
 
-SDK üzerinden doğrudan bir veri setine görsel yükleyebilirsiniz.
+SDK üzerinden yeni bir veri seti açıp doğrudan görsel yükleyebilirsiniz.
 
 ```python
-resp = client.upload_to_dataset(dataset_id="<UUID>", image="yeni_gorsel.jpg")
+ds = client.create_dataset("sahne-verisi")   # varsayılan: private, VISION
+resp = client.upload_to_dataset(dataset_id=ds["id"], image="yeni_gorsel.jpg")
 ```
 
 ### Metin ve Ses Veri Setlerini Yükleme
@@ -473,6 +474,7 @@ except InferenceError:
 | `resolve(slug)` | Slug → version UUID çözümle |
 | `benchmark(model, image, **kw)` | Performans testi |
 | `download_model(model, output, fmt)` | Ağırlık dosyası indir |
+| `create_dataset(name, visibility=, license=, tags=)` | Yeni veri seti oluştur |
 | `upload_to_dataset(dataset_id, image)` | Veri setine görsel yükle |
 
 `AsyncEvrenClient` aynı API'yi `async/await` ile sunar.
@@ -655,10 +657,11 @@ print(f"Saved to: {path}")   # weights/best.onnx
 
 ### Upload to Dataset
 
-Upload images to a dataset directly from the SDK.
+Create a dataset and upload images to it directly from the SDK.
 
 ```python
-resp = client.upload_to_dataset(dataset_id="<UUID>", image="new_image.jpg")
+ds = client.create_dataset("scene-data")   # default: private, VISION
+resp = client.upload_to_dataset(dataset_id=ds["id"], image="new_image.jpg")
 ```
 
 ### Text and Audio Datasets
@@ -911,6 +914,7 @@ except InferenceError:
 | `resolve(slug)` | Slug → version UUID |
 | `benchmark(model, image, **kw)` | Performance test |
 | `download_model(model, output, fmt)` | Download weights |
+| `create_dataset(name, visibility=, license=, tags=)` | Create a dataset |
 | `upload_to_dataset(dataset_id, image)` | Upload image to dataset |
 
 `AsyncEvrenClient` provides the same API with `async/await`.

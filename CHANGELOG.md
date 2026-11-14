@@ -1,16 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [0.14.0] - 2026-11-14
+
+Bu sürümdeki eklemeler [@caelum0x](https://github.com/caelum0x)'in katkılarına dayanır; teşekkür ederiz.
 
 ### Added
-- `create_dataset(name, modality=, visibility=, license=, tags=)` (`POST /datasets`): şimdiye kadar istemcide hiç karşılığı olmayan bir uç — var olan bir veri setine dosya yüklemek için `upload_to_dataset()` vardı, ama yeni bir veri seti oluşturmanın API karşılığı yoktu. `modality="NLP"` dahil platformun kabul ettiği tüm modaliteler desteklenir (web formu yalnızca vision/medical gösterir, API daha geniş). `EvrenClient` ve `AsyncEvrenClient`'ta
-- `upload_to_dataset()`: artık yalnızca görsel değil, herhangi bir dosya (NLP/tablo veri setleri için `.jsonl`/`.csv`/`.txt`/vb.) yüklenebilir — dahili mime tahmini artık dosya uzantısına göre yapılıyor, görsel olmayan dosyalar için `image/jpeg` gibi yanlış bir türe düşmüyor. Parametre adı `image` → `file` olarak güncellendi (konumsal çağrılar etkilenmez)
-- `response_input_tokens()`: girdinin kaç token tutacağını istekten önce sayar (`POST /v1/responses/input_tokens`) — ücretsiz uç, günlük kotaya yazılmaz. `instructions`, araç şemaları ve `previous_response_id` zinciri sayılır; `auto` ile çalışmaz. `InputTokensResult.input_tokens`
-- `quota(model=)`: `GET /v1/quota?model=<api_name>` — yanıt eşzamanlılık alanlarını da doldurur: `QuotaStatus.concurrency_limit`, `concurrent_requests` ve model yoğunken `model_concurrency_limit`. Argsüz çağrı önceki sürümlerle birebir aynı kalır
-- Kullanım şartları kapısı: `terms_status()` (`/v1/terms/status`), `terms_text()` (`/v1/terms/text`), `accept_terms(version=None)` (`/v1/terms/accept`) ve tek çağrılık `ensure_terms_accepted()` yardımcısı. Onaysız hesabın her çağrısı `403 terms_not_accepted` döner; hata artık `LLMTermsNotAcceptedError` olarak ayrı sınıfa eşlenir (yanlış `LLMAuthenticationError` yerine)
-- `moderate()`: metin içerik denetimi (`POST /v1/moderations`, `qwen3-guard-4b`) — ücretsiz uç, günlük kotaya yazılmaz. `ModerationResult.flagged/categories/scores`
-- `delete_response(id)` (`DELETE /v1/responses/{id}`) ve `response_input_items(id, limit=, after=)` (`GET /v1/responses/{id}/input_items`, sayfalı)
-- Hepsi `AsyncEvrenLLMClient` üzerinde de mevcut
+- Kullanım şartları: `terms_status()`, `terms_text()` ve `accept_terms(version)` (`/v1/terms/*`). SDK şartları kullanıcı adına kendiliğinden onaylamaz; sürüm numarası bu yüzden zorunludur
+- `LLMTermsNotAcceptedError`: onaysız hesabın aldığı `403 terms_not_accepted` artık ayrı bir sınıf. `LLMAuthenticationError`'dan türer, eski `except` blokları değişmeden yakalar
+- `moderate(input, model=None)` (`POST /v1/moderations`): tek metin ya da metin listesi; metin başına `ModerationVerdict`. Ücretsiz uç
+- `delete_response(id)` ve `response_input_items(id, limit=, order=, after=)` (`/v1/responses/{id}`)
+- `response_input_tokens(model, input, ...)` (`POST /v1/responses/input_tokens`): göndermeden önce girdi token sayısı; `instructions`, araç şemaları ve `previous_response_id` zinciri dahil. Ücretsiz uç; `auto` ile çalışmaz
+- `quota(model=)`: `QuotaStatus`'a `concurrency_limit`, `concurrent_requests`, `model`, `model_concurrent_requests`, `model_concurrency_limit` ve `fair_share_active` alanları. Argümansız çağrı sorgu dizgisi göndermez
+- `create_dataset(name, visibility=, license=, tags=)` (`POST /datasets`): varsayılan `private` ve `VISION`. `upload_to_dataset()` davranışı değişmedi
+- Hepsi `AsyncEvrenLLMClient` / `AsyncEvrenClient` üzerinde de mevcut
 
 ## [0.13.0] - 2026-11-09
 
